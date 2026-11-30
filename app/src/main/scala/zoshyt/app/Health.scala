@@ -1,31 +1,21 @@
 package zoshyt.app
 
-import com.comcast.ip4s.{ipv4, port}
+import io.circe.Json
 
+import org.http4s.circe.*
 import org.http4s.dsl.io.*
-import org.http4s.ember.server.EmberServerBuilder
-import org.http4s.implicits.*
-import org.http4s.server.Server
 import org.http4s.{HttpRoutes, Method, Uri}
 
-import cats.effect.{IO, Resource}
+import cats.effect.IO
 
-// GET /health → 200 "ok". Скелет: БД ще нема; `select 1` з таймаутом 5 с — разом зі схемою V1.
-// Той самий сервер згодом віддає /api/* (модуль api) і статику miniapp/dist.
+// GET /health → 200 {"status":"ok"} (JSON — так його читає miniapp, screens/Home.tsx).
+// Скелет: БД ще нема; `select 1` з таймаутом 5 с і 503 — разом зі схемою V1.
 object Health:
 
   // strictEquality: матчинг роутів порівнює бібліотечні типи http4s.
   private given CanEqual[Method, Method]     = CanEqual.derived
   private given CanEqual[Uri.Path, Uri.Path] = CanEqual.derived
 
-  private val routes: HttpRoutes[IO] =
+  val routes: HttpRoutes[IO] =
     HttpRoutes.of[IO]:
-      case GET -> Root / "health" => Ok("ok")
-
-  def server: Resource[IO, Server] =
-    EmberServerBuilder
-      .default[IO]
-      .withHost(ipv4"0.0.0.0")
-      .withPort(port"8080")
-      .withHttpApp(routes.orNotFound)
-      .build
+      case GET -> Root / "health" => Ok(Json.obj("status" -> Json.fromString("ok")))

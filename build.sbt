@@ -46,12 +46,21 @@ lazy val `app` = project
   .dependsOn(`core` % Cctt, `journal` % Cctt, `telegram` % Cctt, `api` % Cctt)
   .enablePlugins(JavaAppPackaging, DockerPlugin)
   .settings(
-    libraryDependencies ++= Seq(Deps.catsEffect, Deps.ciris, Deps.http4sEmberServer, Deps.http4sDsl) ++ Deps.flyway ++ Deps.logging ++ Deps.testing ++ Seq(
+    libraryDependencies ++= Seq(Deps.catsEffect, Deps.ciris, Deps.http4sEmberServer, Deps.http4sDsl, Deps.http4sCirce) ++ Deps.circe ++ Deps.flyway ++ Deps.logging ++ Deps.testing ++ Seq(
       Deps.catsEffectTesting,
       Deps.catsEffectTestkit,
       Deps.testcontainersPg,
     ),
     Compile / mainClass := Some("zoshyt.app.Main"),
+    // Збірка Mini App → miniapp/dist в образі (WORKDIR /opt/docker; шлях читає MiniappStatic).
+    // Один образ = один тег = один відкат. Без dist образ не збирається: інакше прод
+    // тихо віддав би 404 замість Mini App. uncached: вміст теки не є входом задачі для кешу sbt 2.
+    Universal / mappings ++= Def.uncached {
+      val dist = (ThisBuild / baseDirectory).value / "miniapp" / "dist"
+      if !(dist / "index.html").isFile then sys.error(s"$dist/index.html not found: run `pnpm -C miniapp build` first")
+      val converter = fileConverter.value
+      Path.allSubpaths(dist).toSeq.map((file, rel) => converter.toVirtualFile(file.toPath) -> s"miniapp/dist/$rel")
+    },
     // Свіжа JVM на прогін: Ryuk прибирає testcontainers лише після виходу JVM, а сервер sbt живе довго.
     Test / fork := true,
     // Форк не успадковує .jvmopts: без UTC macOS дає Europe/Kiev, яку Postgres 17 відхиляє.
