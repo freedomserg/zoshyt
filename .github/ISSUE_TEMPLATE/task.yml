@@ -24,7 +24,7 @@ body:
     attributes:
       label: Вихід
       description: Як перевіряємо, що готово. Перевірюване, а не «зроблено».
-      placeholder: "- make check зелений\n- …"
+      placeholder: "- CI=true sbt --server \"fx; sc; testFull\" зелений\n- …"
     validations:
       required: true
   - type: textarea

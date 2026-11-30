@@ -1,35 +1,31 @@
 # VPS (ADR-0005). Published ports назовні — лише caddy (80/443); виняток — postgres
 # на loopback сервера для адмін-тунелю (ADR-0014). Решта — у внутрішній мережі.
-# Деплой робить release.yml; руками те саме:
+# Деплой робить release.yml (файл синхронізується з репо — на VPS не правити); руками те саме:
 #   IMAGE_TAG=<sha12 або X.Y.Z> docker compose -f docker-compose.prod.yml pull && \
-#   IMAGE_TAG=<sha12 або X.Y.Z> docker compose -f docker-compose.prod.yml up -d
-# Відкат — той самий рядок зі старим тегом. Порядок старту: postgres → migrate → api, bot.
-
-# Спільний блок для трьох сервісів з одного образу.
-x-app: &app
-  image: ghcr.io/freedomserg/zoshyt:${IMAGE_TAG:-latest}
-  env_file: .env
-  environment:
-    # Дві ролі БД (ADR-0003); паролі спільні (POSTGRES_PASSWORD), ролі створює ops/db/init.sh.
-    DB_URL: postgresql+asyncpg://zoshyt_app:${POSTGRES_PASSWORD}@postgres:5432/zoshyt
-    DB_MIGRATE_URL: postgresql+asyncpg://zoshyt_migrate:${POSTGRES_PASSWORD}@postgres:5432/zoshyt
-  restart: unless-stopped
-  logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+#   IMAGE_TAG=<sha12 або X.Y.Z> docker compose -f docker-compose.prod.yml up -d --remove-orphans
+# Відкат — той самий рядок зі старим тегом. Один процес app (ADR-0022): Flyway на старті
+# під DB_MIGRATE_USER, пул — під DB_USER; окремого сервісу migrate нема.
+# ${DB_PASS} підставляє compose з /opt/zoshyt/.env (той самий файл, що env_file).
 
 services:
   postgres:
-    image: postgres:17
+    # Патч запінений (ADR-0021): плаваючий `postgres:17` перестворював би контейнер БД на
+    # деплої з новим патчем. Той самий патч — у dev-compose, testcontainers і restore-drill;
+    # оновлення — свідомо, правкою в усіх місцях разом.
+    image: postgres:17.12
     restart: unless-stopped
     environment:
       POSTGRES_DB: zoshyt
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    # Лише loopback СЕРВЕРА — для адмін-доступу через ssh-тунель (DBeaver).
-    # Це НЕ вхідний порт назовні; префікс 127.0.0.1: не прибирати НІКОЛИ —
-    # Docker відкриває опубліковані порти повз ufw (ADR-0014).
+      # Один пароль на суперюзера й ролі (init.sh): ролі розділяють привілеї, не довіру.
+      POSTGRES_PASSWORD: ${DB_PASS}
+    # Лише loopback СЕРВЕРА — для адмін-доступу через ssh-тунель (DBeaver під
+    # zoshyt_readonly, ADR-0015). Це НЕ вхідний порт назовні; префікс 127.0.0.1:
+    # не прибирати НІКОЛИ — Docker відкриває опубліковані порти повз ufw (ADR-0014).
     ports: ["127.0.0.1:5432:5432"]
     volumes:
       - pgdata:/var/lib/postgresql/data
+      # Ролі zoshyt_migrate / zoshyt_app / zoshyt_readonly — лише на ПОРОЖНЬОМУ volume.
       - ./ops/db/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d zoshyt"]
@@ -38,24 +34,19 @@ services:
       retries: 20
     logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
 
-  # One-shot: міграції лише тут, не на старті api/bot (CLAUDE.md).
-  migrate:
-    <<: *app
-    restart: "no"
-    command: ["alembic", "upgrade", "head"]
+  app:
+    image: ghcr.io/freedomserg/zoshyt:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    # APP_ENV=prod, AUTH_MODE=telegram, TELEGRAM_BOT_TOKEN, WEBAPP_URL, DB_USER,
+    # DB_MIGRATE_USER, DB_PASS, ADMIN_CHAT_ID, HC_*, JAVA_OPTS — з .env (план, крок 1).
+    env_file: .env
+    environment:
+      # Адреса БД у внутрішній мережі compose — тут, а не в .env: не залежить від VPS.
+      DB_URL: jdbc:postgresql://postgres:5432/zoshyt
+    # Без ports: Caddy ходить на app:8080 у внутрішній мережі.
     depends_on:
       postgres: { condition: service_healthy }
-
-  api:
-    <<: *app
-    depends_on:
-      migrate: { condition: service_completed_successfully }
-
-  bot:
-    <<: *app
-    command: ["python", "-m", "zoshyt.bot"]
-    depends_on:
-      migrate: { condition: service_completed_successfully }
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
 
   caddy:
     image: caddy:2
@@ -65,7 +56,7 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
-    depends_on: [api]
+    depends_on: [app]
     logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
 
 volumes:
