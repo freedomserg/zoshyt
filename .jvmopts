@@ -1,0 +1,15 @@
+-Xss4m
+-Xms1G
+-Xmx4G
+
+# macOS віддає JVM застарілу назву зони Europe/Kiev, яку Postgres 17
+# відхиляє на конекті; і за конвенцією все одно UTC усюди.
+-Duser.timezone=UTC
+
+-XX:+UseG1GC
+-XX:MaxMetaspaceSize=1g
+-XX:ReservedCodeCacheSize=512m
+
+--add-opens=java.base/java.util=ALL-UNNAMED
+--add-opens=java.base/java.lang=ALL-UNNAMED
+--add-opens=java.base/java.lang.invoke=ALL-UNNAMED
