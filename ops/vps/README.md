@@ -190,18 +190,23 @@ APP_ENV=prod
 AUTH_MODE=telegram
 TELEGRAM_BOT_TOKEN=<токен @zoshyt_app_bot зі сховища>
 WEBAPP_URL=https://app.zoshyt.in.ua
-POSTGRES_PASSWORD=<згенерований>
+DB_USER=zoshyt_app
+DB_MIGRATE_USER=zoshyt_migrate
+DB_PASS=<згенерований>
 ADMIN_CHAT_ID=<chat_id [С]>
-HC_API_URL=
-HC_BOT_URL=
+HC_APP_URL=
 HC_REMINDERS_URL=
+JAVA_OPTS=-Xmx768m
 ```
 
-- Пароль — `openssl rand -hex 24`: лише hex, бо він підставляється в
-  URL підключення, і спецсимволи зламали б його. Одразу в менеджер
-  паролів обох.
-- `DB_URL` і `DB_MIGRATE_URL` сюди НЕ писати: їх збирає compose з
-  `POSTGRES_PASSWORD`.
+- Пароль — `openssl rand -hex 24`: лише hex — без сюрпризів з
+  екрануванням у `.env` і compose-підстановці `${DB_PASS}` (вона ж —
+  `POSTGRES_PASSWORD` суперюзера і пароль трьох ролей з init.sh). Одразу
+  в менеджер паролів обох.
+- `DB_URL` сюди НЕ писати: адресу БД у мережі compose задає
+  `docker-compose.prod.yml` (`jdbc:postgresql://postgres:5432/zoshyt`).
+- `JAVA_OPTS` — лише тут (heap app на CX23; як у lozar); локально її не
+  ставити — sbt теж її читає.
 - `AUTH_MODE=dev` при `APP_ENV=prod` — процес впаде на старті. Так і
   задумано.
 
@@ -225,34 +230,35 @@ main без перемикачів: до першого деплою (2026-09-23
 умовою repo variable `DEPLOY_ENABLED`, яку після нього прибрано.
 
 Перший `up` на порожньому volume виконає `ops/db/init.sh` (ролі
-zoshyt_migrate / zoshyt_app / zoshyt_readonly, ADR-0015), потім
-`migrate` накотить ревізії, потім
-стартують api і bot. Caddy сам отримає сертифікат — для цього DNS з
+zoshyt_migrate / zoshyt_app / zoshyt_readonly, ADR-0015), потім app на
+старті застосує міграції Flyway під zoshyt_migrate (ADR-0022/0023), відкриє
+пул під zoshyt_app і HTTP-сервер :8080. Caddy сам отримає сертифікат — для цього DNS з
 кроку 1 уже має вказувати на сервер.
 
 ## 11. ВИХІД кроку — перевірити все
 
 ```bash
 ssh zoshyt-prod 'cd /opt/zoshyt && docker compose -f docker-compose.prod.yml ps'
-ssh zoshyt-prod 'cd /opt/zoshyt && docker compose -f docker-compose.prod.yml logs migrate | tail -5'
+ssh zoshyt-prod 'cd /opt/zoshyt && docker compose -f docker-compose.prod.yml logs app | grep -E "Flyway|zoshyt up"'
 curl -sS https://app.zoshyt.in.ua/health          # {"status":"ok"}, сертифікат валідний
 curl -sSI http://app.zoshyt.in.ua | head -3       # 308 → https
 ```
 
-- [ ] `ps`: postgres healthy, api / bot / caddy — Up, migrate — Exited (0).
-- [ ] У логах migrate — `Running upgrade  -> 20260919_1`.
+- [ ] `ps`: postgres healthy, app і caddy — Up; інших сервісів нема.
+- [ ] У логах app — `Flyway: applied N migration(s)` (на повторних
+      деплоях — 0) і `zoshyt up (env=prod, auth=telegram)`.
 - [ ] `/health` по https відповідає; редирект з http є.
 - [ ] Prod-бот відповідає на `/start`; кнопка меню відкриває Mini App
       з телефона.
-- [ ] Ззовні відкриті лише 22, 80, 443: `nmap -Pn -p 22,80,443,5432,8000 <IP>`
-      — 5432 і 8000 closed/filtered.
+- [ ] Ззовні відкриті лише 22, 80, 443: `nmap -Pn -p 22,80,443,5432,8080 <IP>`
+      — 5432 і 8080 closed/filtered.
 - [ ] `ssh zoshyt-prod 'sudo ss -tlnp | grep 5432'` — лише `127.0.0.1:5432`.
 
 ## 12. DBeaver до prod-бази (ADR-0014, ADR-0015)
 
 Postgres слухає лише loopback сервера. У DBeaver: Main — host
 `localhost`, port `5432`, database `zoshyt`, user `zoshyt_readonly`,
-пароль — `POSTGRES_PASSWORD` з `.env`; вкладка SSH — host `<IP>`, user
+пароль — `DB_PASS` з `.env`; вкладка SSH — host `<IP>`, user
 `deploy`, ключ `~/.ssh/zoshyt_admin`. Роль `zoshyt_readonly` має лише
 SELECT: «дивитися очима» фізично не може нічого записати.
 
@@ -265,12 +271,16 @@ Postgres 17 відхиляє її на підключенні. У `dbeaver.ini` 
 ```bash
 ssh zoshyt-prod
 cd /opt/zoshyt
-IMAGE_TAG=<sha12 або X.Y.Z> docker compose -f docker-compose.prod.yml up -d
+IMAGE_TAG=<sha12 або X.Y.Z> docker compose -f docker-compose.prod.yml up -d --remove-orphans
 ```
 
 Це відкочує образ; конфіги лишаються з останнього деплою. Відкат разом
 з конфігами — Actions → Release → Re-run на старому коміті. Схему БД
-відкат образу НЕ відкочує: ревізії alembic лише вперед.
+відкат образу НЕ відкочує: міграції Flyway лише вперед (змерджені не
+правляться). Старий образ на новішій схемі стартує (Flyway за
+замовчуванням ігнорує «майбутні» застосовані міграції, `*:future`), але
+його код може не збігатися зі схемою — тому через межу міграції не
+відкочувати, а fix forward новим комітом.
 
 Диск: кожен деплой закінчується `docker image prune -af --filter
 "until=168h"` — образи без контейнерів, старші за тиждень, видаляються
