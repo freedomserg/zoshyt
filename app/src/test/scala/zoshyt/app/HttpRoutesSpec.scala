@@ -31,7 +31,7 @@ final class HttpRoutesSpec extends AsyncFreeSpec with AsyncIOSpec with Matchers:
       .evalTap(dir => Files[IO].createDirectory(dir / "assets") *> write(dir / "index.html", IndexHtml) *> write(dir / "assets" / "app.js", AppJs))
 
   private def app(dist: Path): IO[HttpApp[IO]] =
-    MiniappStatic.routes(dist).map(static => static.fold(Health.routes)(Health.routes <+> _).orNotFound)
+    MiniappStatic.routes(dist).map(static => static.fold(Health.routes(IO.unit))(Health.routes(IO.unit) <+> _).orNotFound)
 
   private def call(http: HttpApp[IO], method: Method, uri: Uri): IO[Reply] =
     http.run(Request[IO](method, uri)).flatMap(r => r.as[String].map(Reply(r.status, _)))
@@ -41,6 +41,10 @@ final class HttpRoutesSpec extends AsyncFreeSpec with AsyncIOSpec with Matchers:
 
   "GET /health returns JSON status" in:
     get(distWithFiles, uri"/health").asserting(_ shouldBe Reply(Status.Ok, """{"status":"ok"}"""))
+
+  "GET /health returns 503 JSON when the DB ping fails" in:
+    call(Health.routes(IO.raiseError[Unit](RuntimeException("db down"))).orNotFound, Method.GET, uri"/health")
+      .asserting(_ shouldBe Reply(Status.ServiceUnavailable, """{"status":"db unavailable"}"""))
 
   "existing file from dist is served" in:
     get(distWithFiles, uri"/assets/app.js").asserting(_ shouldBe Reply(Status.Ok, AppJs))

@@ -4,6 +4,11 @@ import Sbt.Cctt
 // Межі модульного моноліту = dependsOn (ADR-0022). Порушення графа — помилка компіляції:
 //   core ← journal, telegram, api, app;  journal ← api, app;  telegram ← app;  api ← app.
 //   journal ↛ telegram, api;  telegram ↛ journal, api;  api ↛ telegram, app.
+// Тести БД монтують той самий ops/db/init.sh, що compose і VPS (ролі ДО Flyway, ADR-0023).
+// Абсолютний шлях: форк тестів стартує з теки модуля, відносний був би крихким.
+lazy val testInitDb: Def.Setting[?] =
+  Test / javaOptions += s"-Dzoshyt.initDb=${((ThisBuild / baseDirectory).value / "ops" / "db" / "init.sh").getAbsolutePath}"
+
 lazy val root: Project = (project in file("."))
   .settings(name := "zoshyt")
   .settings(Build.disablePublishing)
@@ -25,9 +30,7 @@ lazy val `journal` = project
     // Свіжа JVM, щоб Ryuk прибирав контейнери; UTC, бо форк не читає .jvmopts.
     Test / fork := true,
     Test / javaOptions += "-Duser.timezone=UTC",
-    // Той самий ops/db/init.sh, що в compose і на VPS (ролі ДО Flyway, ADR-0023). Абсолютний
-    // шлях: форк тестів стартує з теки модуля, відносний був би крихким.
-    Test / javaOptions += s"-Dzoshyt.initDb=${((ThisBuild / baseDirectory).value / "ops" / "db" / "init.sh").getAbsolutePath}",
+    testInitDb,
   )
 
 // ТІЛЬКИ транспорт Bot API: клієнт, polling-stream апдейтів, типи, sendMessage, web_app-кнопка.
@@ -49,7 +52,13 @@ lazy val `app` = project
   .dependsOn(`core` % Cctt, `journal` % Cctt, `telegram` % Cctt, `api` % Cctt)
   .enablePlugins(JavaAppPackaging, DockerPlugin)
   .settings(
-    libraryDependencies ++= Seq(Deps.catsEffect, Deps.ciris, Deps.http4sEmberServer, Deps.http4sDsl, Deps.http4sCirce) ++ Deps.circe ++ Deps.flyway ++ Deps.logging ++ Deps.testing ++ Seq(
+    libraryDependencies ++= Seq(
+      Deps.catsEffect,
+      Deps.ciris,
+      Deps.http4sEmberServer,
+      Deps.http4sDsl,
+      Deps.http4sCirce
+    ) ++ Deps.circe ++ Deps.doobie ++ Deps.flyway ++ Deps.logging ++ Deps.testing ++ Seq(
       Deps.catsEffectTesting,
       Deps.catsEffectTestkit,
       Deps.testcontainersPg,
@@ -68,4 +77,5 @@ lazy val `app` = project
     Test / fork := true,
     // Форк не успадковує .jvmopts: без UTC macOS дає Europe/Kiev, яку Postgres 17 відхиляє.
     Test / javaOptions += "-Duser.timezone=UTC",
+    testInitDb,
   )
