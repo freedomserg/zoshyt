@@ -44,8 +44,8 @@ migrate і тести з TRUNCATE бази zoshyt_test. ADR-0021/0022 міняю
   дешевші за одну.
 - Одна роль на Flyway і пул (lozar): застосунок мав би DDL і міг би
   переписати історію міграцій.
-- BEFORE TRUNCATE FOR EACH STATEMENT — один рядок; тригер — реальний
-  випадок TRUNCATE events поза наміром.
+- BEFORE TRUNCATE FOR EACH STATEMENT — один рядок; повернутися, якщо
+  стався реальний TRUNCATE events поза наміром.
 
 ## Наслідки
 - «Межі винятків» ADR-0015 читати з цим ADR.
