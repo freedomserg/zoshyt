@@ -1,14 +1,15 @@
-# dev: лише Postgres. api, bot і vite запускаються з хоста (`make dev`).
-# Major-тег postgres:17 — той самий у prod-compose, CI і restore-drill (ADR-0006).
+# dev: лише Postgres. app (`sbt --server app/run`) і vite (`pnpm -C miniapp dev`) — з хоста.
+# Патч запінений (ADR-0021): той самий postgres:17.x у prod-compose, testcontainers і
+# restore-drill; оновлення — свідомою правкою в усіх місцях разом.
 # Ролі zoshyt_migrate / zoshyt_app / zoshyt_readonly (ADR-0015) створює ops/db/init.sh при першому старті
 # порожнього volume; після змін у ньому — `docker compose down -v`.
 services:
   postgres:
-    image: postgres:17
+    image: postgres:17.12
     environment:
       POSTGRES_DB: zoshyt
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-zoshyt}
+      POSTGRES_PASSWORD: ${DB_PASS:-zoshyt}
     # Хост-порт 5433, щоб не конфліктувати з іншим локальним Postgres на 5432.
     ports: ["5433:5432"]
     volumes:

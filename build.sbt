@@ -25,6 +25,9 @@ lazy val `journal` = project
     // Свіжа JVM, щоб Ryuk прибирав контейнери; UTC, бо форк не читає .jvmopts.
     Test / fork := true,
     Test / javaOptions += "-Duser.timezone=UTC",
+    // Той самий ops/db/init.sh, що в compose і на VPS (ролі ДО Flyway, ADR-0023). Абсолютний
+    // шлях: форк тестів стартує з теки модуля, відносний був би крихким.
+    Test / javaOptions += s"-Dzoshyt.initDb=${((ThisBuild / baseDirectory).value / "ops" / "db" / "init.sh").getAbsolutePath}",
   )
 
 // ТІЛЬКИ транспорт Bot API: клієнт, polling-stream апдейтів, типи, sendMessage, web_app-кнопка.
