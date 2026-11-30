@@ -1,6 +1,7 @@
 # TLS (Let's Encrypt) і HTTP→HTTPS редирект Caddy робить сам за іменем хоста.
+# app:8080 — єдиний процес (ADR-0022): /api/*, /health і статика Mini App.
 app.zoshyt.in.ua {
-	reverse_proxy api:8000
+	reverse_proxy app:8080
 	encode gzip
 	header Strict-Transport-Security "max-age=31536000"
 }

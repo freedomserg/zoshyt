@@ -5,14 +5,14 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   plugins: [react()],
   server: {
-    // Слухати на 0.0.0.0 — потрібно для cloudflared-тунелю (README, 3.8).
+    // Слухати на 0.0.0.0 — потрібно для cloudflared-тунелю dev-s.
     host: true,
-    allowedHosts: ['dev-s.zoshyt.in.ua', 'dev-k.zoshyt.in.ua'],
-    // У dev сторінку віддає Vite, а api живе на :8000 — проксі, щоб фронт
-    // ходив на той самий origin, як і в prod за Caddy.
+    allowedHosts: ['dev-s.zoshyt.in.ua'],
+    // У dev сторінку віддає Vite, а app (Scala, ember) живе на :8080 — проксі, щоб
+    // фронт ходив на той самий origin, як і в prod за Caddy.
     proxy: {
-      '/api': 'http://localhost:8000',
-      '/health': 'http://localhost:8000',
+      '/api': 'http://localhost:8080',
+      '/health': 'http://localhost:8080',
     },
   },
 })

@@ -1,29 +1,33 @@
-# Python
-__pycache__/
-*.py[cod]
-.venv/
-.mypy_cache/
-.ruff_cache/
-.pytest_cache/
-.import_linter_cache/
-*.egg-info/
-dist/
-build/
+# sbt / Scala
+target/
+.bloop/
+.bsp/
+.metals/
+.scala-build/
+.ammonite/
+.history/
+metals.sbt
+*.worksheet.sc
 
-# Секрети — лише .env.example у репо
-.env
-*.env
-!.env.example
+# Редактори / ОС
+.idea/
+.vscode/
+.zed
+*.iml
+.DS_Store
 
 # Логи
 *.log
 
-# Node: miniapp/ має власний .gitignore (node_modules, dist)
-
-# Редактори / ОС
-.idea/
-.DS_Store
+# Секрети — лише .env.example у репо
+local.conf
+.env
+*.env
+!.env.example
 .claude/settings.local.json
+
+# Node: miniapp/ має власний .gitignore (node_modules, dist)
 
 # Дизайн-бандли — комітяться лише розпаковані
 design/handoff/**/*.zip
+design/mockups/**/*.zip

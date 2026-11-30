@@ -124,7 +124,7 @@ ssh zoshyt-prod '/opt/zoshyt/backup/restore-drill.sh'
 ```
 
 Очікую: `Останній дамп: …`, `таблиць у public: 5` (schools, teachers,
-school_members, events, alembic_version), `events: N`, `остання подія: …`,
+school_members, events, flyway_schema_history), `events: N`, `остання подія: …`,
 `RESTORE DRILL OK — <дата>`. Тимчасовий контейнер прибирається сам
 (`docker ps -a | grep drill` — порожньо). Дату записати в план; наступний
 — через місяць.
@@ -139,7 +139,7 @@ Drill відновлює з `--no-owner --no-acl`: у дампі власник 
 права відновлюються як були.
 
 1. Кроки 1–9 runbook `ops/vps/README.md` (сервер, Docker, `/opt/zoshyt`,
-   `.env`; `POSTGRES_PASSWORD` може бути новим — ролі створюються
+   `.env`; `DB_PASS` може бути новим — ролі створюються
    заново); `age.key` з менеджера паролів → `/opt/zoshyt/backup/age.key`
    (600); rclone.conf як у блоці 2.
 2. Лише Postgres, на порожньому volume — `init.sh` створить три ролі:
@@ -155,9 +155,9 @@ Drill відновлює з `--no-owner --no-acl`: у дампі власник 
    docker compose -f docker-compose.prod.yml exec -T postgres pg_restore -U postgres -d zoshyt /tmp/dump
    rm -f /tmp/dump /tmp/dump.age
    ```
-4. `alembic_version` уже в дампі → `migrate` побачить head і нічого не
-   зробить; далі звичайний деплой: `IMAGE_TAG=<sha12> docker compose -f
-   docker-compose.prod.yml up -d`.
+4. `flyway_schema_history` уже в дампі → app на старті побачить свою
+   історію і нічого не застосує; далі звичайний деплой: `IMAGE_TAG=<sha12>
+   docker compose -f docker-compose.prod.yml up -d --remove-orphans`.
 5. Перевірка: `/health`, `select count(*) from events` під
    `zoshyt_readonly`, `delete from events` під `zoshyt_app` → permission
    denied (права відновилися).

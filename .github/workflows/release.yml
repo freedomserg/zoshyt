@@ -1,6 +1,7 @@
-# push у main → образ у GHCR (ghcr.io/freedomserg/zoshyt:<sha12> і :latest)
-# → ssh-деплой на VPS: scp конфігів (compose, Caddyfile, ops/db/init.sh, ops/backup/*.sh) →
-# IMAGE_TAG=<sha12> compose pull && up -d (migrate → api, bot) → caddy reload.
+# push у main → образ у GHCR (ghcr.io/freedomserg/zoshyt:<sha12> і :latest; miniapp/dist
+# усередині) → ssh-деплой на VPS: scp конфігів (compose, Caddyfile, ops/db/init.sh,
+# ops/backup/*.sh) → IMAGE_TAG=<sha12> compose pull && up -d --remove-orphans → caddy reload.
+# Один процес app: Flyway на старті під migrate-роллю (ADR-0022), окремого migrate нема.
 # Тег = коміт: відкат на VPS — це `compose up` зі старим тегом, не пересборка.
 # Людські версії X.Y.Z — tag-release.yml (ADR-0013).
 name: Release
@@ -25,25 +26,37 @@ jobs:
       tag: ${{ steps.tag.outputs.sha12 }}
     steps:
       - uses: actions/checkout@v7
-      # 12 символів sha — той самий формат тегу, що й у lozar; його ж шукає tag-release.yml.
+      # Той самий тег, що sbt дає образу: перші 12 символів GITHUB_SHA
+      # (AutoPluginDockerSettings); його ж шукає tag-release.yml.
       - name: Image tag = first 12 chars of commit sha
         id: tag
         run: echo "sha12=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-buildx-action@v4
+      # Спершу фронт: Universal / mappings кладе miniapp/dist в образ і без нього
+      # гучно падає (build.sbt) — образ без Mini App не публікується.
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: miniapp/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: miniapp/pnpm-lock.yaml
+      - run: pnpm -C miniapp install --frozen-lockfile
+      - run: pnpm -C miniapp build
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: sbt
+      - uses: sbt/setup-sbt@v1
       - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v7
-        with:
-          context: .
-          push: true
-          tags: |
-            ghcr.io/freedomserg/zoshyt:${{ steps.tag.outputs.sha12 }}
-            ghcr.io/freedomserg/zoshyt:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      # Docker / version бере GITHUB_SHA (12 символів); dockerUpdateLatest додає :latest.
+      - name: Build and push image
+        run: sbt --server app/Docker/publish
 
   deploy:
     runs-on: ubuntu-latest
@@ -73,15 +86,15 @@ jobs:
           scp -p ops/backup/backup.sh ops/backup/restore-drill.sh "$VPS":/opt/zoshyt/backup/
       # Відкат образу: на VPS той самий рядок зі старим IMAGE_TAG (конфіги лишаться
       # новими). Відкат разом з конфігами: Re-run цього воркфлоу на старому коміті.
+      # --remove-orphans: сервіси, яких більше нема в compose (Python-ера: migrate,
+      # api, bot), інакше лишилися б висіти поруч з app.
       # caddy reload — бо up -d не перестворює контейнер через зміну змонтованого
       # файлу; одна повторна спроба — на випадок щойно створеного контейнера.
-      # image prune — щоб старі образи не з'їли диск тихо. Саме `-a`: кожен образ
-      # тут має тег :<sha12> і ніколи не стає «висячим», тож звичайний `prune -f`
-      # не прибрав би нічого (у lozar він працював, поки там тягнувся :latest).
-      # `-a` прибирає образи без контейнерів; ті, що в роботі (наш поточний,
-      # postgres, caddy), не чіпає. until=168h — тиждень старих образів лишається
-      # на диску для миттєвого відкату; старіший тег docker просто стягне з GHCR.
-      # Стоїть ПІСЛЯ up -d під set -e: якщо деплой впав, нічого не видаляється.
+      # image prune -a: кожен образ тут має тег :<sha12> і ніколи не стає «висячим»,
+      # тож звичайний `prune -f` не прибрав би нічого. Образи запущених контейнерів
+      # не чіпає; until=168h — тиждень старих образів для миттєвого відкату, старіший
+      # тег docker стягне з GHCR. Стоїть ПІСЛЯ up -d під set -e: якщо деплой впав,
+      # нічого не видаляється.
       - name: Deploy
         run: |
           ssh "$VPS" '
@@ -90,7 +103,7 @@ jobs:
             export IMAGE_TAG=${{ needs.publish-image.outputs.tag }}
             compose="docker compose -f docker-compose.prod.yml"
             $compose pull -q
-            $compose up -d
+            $compose up -d --remove-orphans
             reload="$compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile"
             $reload || { sleep 5; $reload; }
             docker image prune -af --filter "until=168h"
